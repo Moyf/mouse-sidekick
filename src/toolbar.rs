@@ -166,7 +166,7 @@ impl Toolbar {
             let hwnd = CreateWindowExW(
                 WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                 class.as_ptr(),
-                wide("TinyHand toolbar").as_ptr(),
+                wide("Mouse Sidekick toolbar").as_ptr(),
                 WS_POPUP | WS_BORDER,
                 0,
                 0,

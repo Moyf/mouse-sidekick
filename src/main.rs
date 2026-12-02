@@ -3,7 +3,6 @@
 mod audio;
 mod catalog;
 mod config;
-mod cursor;
 mod feedback;
 mod geometry;
 mod import;
@@ -14,7 +13,6 @@ mod system;
 mod toolbar;
 mod tray;
 mod ui_host;
-mod visibility;
 
 use geometry::{HandGeometry, Pose, aim, transform_point};
 use std::{
@@ -37,7 +35,6 @@ static BLOCK: AtomicBool = AtomicBool::new(false);
 static HELD: AtomicBool = AtomicBool::new(false);
 static TAPPED: AtomicBool = AtomicBool::new(false);
 static SOUND: AtomicBool = AtomicBool::new(true);
-static HIDE_CURSOR: AtomicBool = AtomicBool::new(false);
 static SUSPENDED: AtomicBool = AtomicBool::new(false);
 static TAP_SOUND: &[u8] = include_bytes!("../assets/tap_pop.wav");
 static STYLE: AtomicUsize = AtomicUsize::new(0);
@@ -1518,7 +1515,6 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
                 BLOCK.store(false, Ordering::Relaxed);
                 ACTIVE.store(false, Ordering::Relaxed);
                 TEMP_PASS.store(false, Ordering::Relaxed);
-                cursor::restore_scheme();
                 EndMenu();
                 PostMessageW(hwnd, tray::COMMAND, 7, 0);
             }
@@ -1529,7 +1525,6 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
                 BLOCK.store(false, Ordering::Relaxed);
                 ACTIVE.store(false, Ordering::Relaxed);
                 TEMP_PASS.store(false, Ordering::Relaxed);
-                cursor::restore_scheme();
                 EndMenu();
                 PostMessageW(hwnd, tray::COMMAND, 7, 0);
             }
@@ -1790,8 +1785,8 @@ fn run() -> Result<(), Box<dyn Error>> {
         let class = wide("TinyHandWindowsPrototype");
         if !FindWindowW(class.as_ptr(), null()).is_null() {
             return Err(lang::s(
-                "TinyHand is already running. Use Ctrl+Alt+H to show it, or Ctrl+Alt+Q to quit it.",
-                "TinyHand 已在运行。用 Ctrl+Alt+H 显示，或 Ctrl+Alt+Q 退出。",
+                "Mouse Sidekick is already running. Use Ctrl+Alt+H to show it, or Ctrl+Alt+Q to quit it.",
+                "鼠标小跟班已在运行。用 Ctrl+Alt+H 显示，或 Ctrl+Alt+Q 退出。",
             )
             .into());
         }
@@ -1815,7 +1810,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                     0
                 },
             class.as_ptr(),
-            wide("TinyHand Windows prototype").as_ptr(),
+            wide("Mouse Sidekick").as_ptr(),
             WS_POPUP,
             0,
             0,
@@ -1857,7 +1852,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                       gx: f32,
                       amount: f32,
                       phi: f32|
-         -> Result<bool, Box<dyn Error>> {
+         -> Result<(), Box<dyn Error>> {
             let p = aim(
                 ((mouse.x - rect.left) as f32, (mouse.y - rect.top) as f32),
                 (rect.bottom - rect.top) as f32,
@@ -1877,22 +1872,16 @@ fn run() -> Result<(), Box<dyn Error>> {
                 asset.render(p, rect)
             };
             if let Some((mut pixels, dest)) = frame {
-                let visible = pixels.data().chunks_exact(4).any(|p| p[3] > 32)
-                    && dest.x < rect.right
-                    && dest.y < rect.bottom
-                    && dest.x + pixels.width() as i32 > rect.left
-                    && dest.y + pixels.height() as i32 > rect.top;
                 // While Settings is open, dim the pointer (live preview
                 // stays visible but stops blocking the view).
                 if UI_OPEN.load(Ordering::Relaxed) && SETTINGS_SEMI.load(Ordering::Relaxed) {
                     scale_pixmap_alpha(&mut pixels, SETTINGS_OPACITY.load(Ordering::Relaxed));
                 }
                 upload(hwnd, &pixels, dest)?;
-                return Ok(visible);
             }
-            Ok(false)
+            Ok(())
         };
-        let mut frame_visible = render(
+        render(
             &asset,
             current_style,
             mouse,
@@ -1950,17 +1939,14 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
         if !warnings.is_empty() {
             tray.notify(
-                &lang::s("TinyHand started with warnings", "TinyHand 已启动（有提示）"),
+                &lang::s("Mouse Sidekick started with warnings", "鼠标小跟班已启动（有提示）"),
                 &warnings.join("\n"),
             );
         }
         let mut toolbar = toolbar::Toolbar::new(hwnd);
         soft!(toolbar.set_icon(&asset.hand));
         let audio = audio::Audio::start();
-        let mut cursor = cursor::CursorGuard::start();
         let mut ui_host: Option<ui_host::Host> = None;
-        // Startup must always expose the system cursor before showing the hand.
-        soft!(cursor.set_hidden(false));
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         toolbar.place(monitor.rcWork, SHOW_TOOLBAR.load(Ordering::Relaxed));
         toolbar.update();
@@ -1970,7 +1956,8 @@ fn run() -> Result<(), Box<dyn Error>> {
         let smoke_start = Instant::now();
         let mut taskbars_checked = Instant::now();
         println!(
-            "TinyHand Windows v0.7.0\nShortcuts are configurable in Settings\nAlt: temporary pass-through | double Shift: toggle pass-through\nDefault safety stop: Ctrl+Alt+Esc"
+            "Mouse Sidekick v{}\nShortcuts are configurable in Settings\nAlt: temporary pass-through | double Shift: toggle pass-through\nDefault safety stop: Ctrl+Alt+Esc",
+            env!("CARGO_PKG_VERSION")
         );
         let mut msg: MSG = std::mem::zeroed();
         loop {
@@ -1985,7 +1972,6 @@ fn run() -> Result<(), Box<dyn Error>> {
                 tray.add();
             } else if msg.message == WM_HOTKEY || msg.message == tray::COMMAND {
                 if matches!(msg.wParam, 20 | 21 | 25 | 33) {
-                    soft!(cursor.set_hidden(false));
                     if ui_host.is_none() {
                         // Opening the settings window must not take the
                         // pointer down: log the failure and keep serving
@@ -2017,11 +2003,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                     continue;
                 }
                 if msg.wParam == 8 {
-                    soft!(cursor.set_hidden(false));
                     let command = tray.menu_section(msg.wParam);
-                    if command == 0 {
-                        soft!(cursor.set_hidden(false));
-                    }
                     if command != 0 {
                         PostMessageW(hwnd, tray::COMMAND, command as usize, 0);
                     }
@@ -2033,7 +2015,6 @@ fn run() -> Result<(), Box<dyn Error>> {
                             ACTIVE.store(false, Ordering::Relaxed);
                             TEMP_PASS.store(false, Ordering::Relaxed);
                             BLOCK.store(false, Ordering::Relaxed);
-                            soft!(cursor.set_hidden(false));
                             UnregisterHotKey(hwnd, 4);
                             ShowWindow(hwnd, SW_HIDE);
                             toolbar.place(monitor.rcWork, false);
@@ -2058,7 +2039,6 @@ fn run() -> Result<(), Box<dyn Error>> {
                             press = 0.0;
                             last_mouse.x = i32::MIN;
                             ACTIVE.store(true, Ordering::Relaxed);
-                            soft!(cursor.set_hidden(false));
                             ShowWindow(hwnd, SW_SHOWNOACTIVATE);
                             toolbar.place(monitor.rcWork, SHOW_TOOLBAR.load(Ordering::Relaxed));
                             println!("Visible. Mode: PASS-THROUGH.");
@@ -2088,7 +2068,6 @@ fn run() -> Result<(), Box<dyn Error>> {
                         BLOCK.store(false, Ordering::Relaxed);
                         ACTIVE.store(false, Ordering::Relaxed);
                         TEMP_PASS.store(false, Ordering::Relaxed);
-                        soft!(cursor.set_hidden(false));
                         ui_host.take();
                         toolbar.place(monitor.rcWork, false);
                         ShowWindow(hwnd, SW_HIDE);
@@ -2099,8 +2078,8 @@ fn run() -> Result<(), Box<dyn Error>> {
                         ACTIVE.store(false, Ordering::Relaxed);
                         TEMP_PASS.store(false, Ordering::Relaxed);
                         BLOCK.store(false, Ordering::Relaxed);
-                        soft!(cursor.set_hidden(false));
                         ui_host.take();
+                        UI_OPEN.store(false, Ordering::Relaxed);
                         SUSPENDED.store(false, Ordering::Relaxed);
                         UnregisterHotKey(hwnd, 4);
                         ShowWindow(hwnd, SW_HIDE);
@@ -2113,11 +2092,6 @@ fn run() -> Result<(), Box<dyn Error>> {
                             "Sound toggled {} (Ctrl+Alt+S)",
                             if SOUND.load(Ordering::Relaxed) { "on" } else { "off" }
                         );
-                    }
-                    6 => {
-                        let hidden = !HIDE_CURSOR.load(Ordering::Relaxed);
-                        soft!(cursor.set_hidden(false));
-                        HIDE_CURSOR.store(hidden, Ordering::Relaxed);
                     }
                     11 => {
                         let visible = !SHOW_TOOLBAR.load(Ordering::Relaxed);
@@ -2144,7 +2118,6 @@ fn run() -> Result<(), Box<dyn Error>> {
                         config::toggle_favorite(STYLE.load(Ordering::Relaxed));
                     }
                     13 | 14 => {
-                        soft!(cursor.set_hidden(false));
                         SUSPENDED.store(true, Ordering::Relaxed);
                         let result = import::add(hwnd, msg.wParam == 14);
                         SUSPENDED.store(false, Ordering::Relaxed);
@@ -2220,14 +2193,12 @@ fn run() -> Result<(), Box<dyn Error>> {
                         }
                     }
                     34 => {
-                        soft!(cursor.set_hidden(false));
                         if MessageBoxW(hwnd,wide(&lang::s("Move the imported copy to Recycle Bin? Your original image is not changed.","把导入的副本移入回收站？不会改动你的原始文件。")).as_ptr(),wide(&lang::s("Delete custom pointer","删除自定义贴图")).as_ptr(),MB_YESNO|MB_ICONQUESTION)==IDYES {
                             match system::delete_current(){Ok(())=>{},Err(error)=>{MessageBoxW(hwnd,wide(&error.to_string()).as_ptr(),wide(&lang::s("Delete failed","删除失败")).as_ptr(),MB_OK|MB_ICONERROR);}}
                         }
                     }
                     35 => {
-                        soft!(cursor.set_hidden(false));
-                        if MessageBoxW(hwnd,wide(&lang::s("Reset settings and shortcuts? Imported files will be kept. Cursor hiding will be disabled.","重置设置和快捷键？导入的文件会保留，隐藏鼠标将被关闭。")).as_ptr(),wide(&lang::s("Reset settings","重置设置")).as_ptr(),MB_YESNO|MB_ICONQUESTION)==IDYES {
+                        if MessageBoxW(hwnd,wide(&lang::s("Reset settings and shortcuts? Imported files will be kept.","重置设置和快捷键？导入的文件会保留。")).as_ptr(),wide(&lang::s("Reset settings","重置设置")).as_ptr(),MB_YESNO|MB_ICONQUESTION)==IDYES {
                             if let Err(error) = (|| -> Result<(), Box<dyn Error>> {
                                 system::replace_shortcuts(hwnd, config::default_shortcuts())?;
                                 system::launch_at_login(false)?;
@@ -2237,8 +2208,8 @@ fn run() -> Result<(), Box<dyn Error>> {
                             }
                             let mut guard=config::CONFIG.lock().unwrap();let old=guard.as_mut().unwrap();
                             let images=old.custom_images.clone();let sounds=old.custom_sounds.clone();
-                            *old=config::Preferences{custom_images:images,custom_sounds:sounds,hide_cursor:false,..Default::default()};drop(guard);
-                            STYLE.store(catalog::default_style(),Ordering::Relaxed);HIDE_CURSOR.store(false,Ordering::Relaxed);
+                            *old=config::Preferences{custom_images:images,custom_sounds:sounds,..Default::default()};drop(guard);
+                            STYLE.store(catalog::default_style(),Ordering::Relaxed);
                             POINTER_SIZE.store(13,Ordering::Relaxed);VOLUME.store(30,Ordering::Relaxed);SHADOW.store(true,Ordering::Relaxed);
                             ALWAYS_ON_TOP.store(true,Ordering::Relaxed);AGGRESSIVE_TOPMOST.store(false,Ordering::Relaxed);SHOW_TOOLBAR.store(true,Ordering::Relaxed);SOUND.store(true,Ordering::Relaxed);
                             RIGHT_SOUND.store(usize::MAX,Ordering::Relaxed);SOUND_INDEX.store(config::Preferences::default().sound,Ordering::Relaxed);
@@ -2258,14 +2229,12 @@ fn run() -> Result<(), Box<dyn Error>> {
                     28 => {
                         // The toolbar's pointer button opens the native style
                         // list directly - faster than launching the UI.
-                        soft!(cursor.set_hidden(false));
                         let command = tray.menu_section(20);
                         if command != 0 {
                             PostMessageW(hwnd, tray::COMMAND, command as usize, 0);
                         }
                     }
                     22..=24 => {
-                        soft!(cursor.set_hidden(false));
                         let command = tray.menu_section(msg.wParam);
                         if command != 0 {
                             PostMessageW(hwnd, tray::COMMAND, command as usize, 0);
@@ -2364,7 +2333,6 @@ fn run() -> Result<(), Box<dyn Error>> {
                                         let reset = config::Preferences {
                                             custom_images: old.custom_images,
                                             custom_sounds: old.custom_sounds,
-                                            hide_cursor: false,
                                             ..Default::default()
                                         };
                                         config::apply(hwnd, reset)?;
@@ -2458,7 +2426,6 @@ fn run() -> Result<(), Box<dyn Error>> {
                     last_mouse.x = i32::MIN;
                 }
                 if !ACTIVE.load(Ordering::Relaxed) || SUSPENDED.load(Ordering::Relaxed) {
-                    soft!(cursor.set_hidden(false));
                     continue;
                 }
                 let now = Instant::now();
@@ -2483,17 +2450,14 @@ fn run() -> Result<(), Box<dyn Error>> {
                 }
                 last_time = now;
                 if GetCursorPos(&mut mouse) == 0 {
-                    soft!(cursor.set_hidden(false));
                     continue;
                 }
                 let mh = MonitorFromPoint(mouse, MONITOR_DEFAULTTONEAREST);
                 if GetMonitorInfoW(mh, &mut monitor) == 0 {
-                    soft!(cursor.set_hidden(false));
                     continue;
                 }
                 let rect = monitor.rcMonitor;
                 if FS_PAUSE.load(Ordering::Relaxed) {
-                    soft!(cursor.set_hidden(false));
                     if IsWindowVisible(hwnd) != 0 {
                         ShowWindow(hwnd, SW_HIDE);
                     }
@@ -2557,19 +2521,6 @@ fn run() -> Result<(), Box<dyn Error>> {
                 let wobbling = wobble.active();
                 let held = HELD.load(Ordering::Relaxed);
                 let settling = (grip_x - target).abs() > 0.2 || (!held && press > 0.002);
-                let safe_hide = |visible: bool| {
-                    visibility::can_hide(
-                        HIDE_CURSOR.load(Ordering::Relaxed),
-                        ACTIVE.load(Ordering::Relaxed),
-                        SUSPENDED.load(Ordering::Relaxed) || UI_OPEN.load(Ordering::Relaxed),
-                        visible,
-                        IsWindowVisible(hwnd) != 0,
-                        ALWAYS_ON_TOP.load(Ordering::Relaxed),
-                        TEMP_PASS.load(Ordering::Relaxed)
-                            || tray::over_taskbar(mouse)
-                            || toolbar::contains(mouse),
-                    )
-                };
                 if mouse.x == last_mouse.x
                     && mouse.y == last_mouse.y
                     && !settling
@@ -2577,7 +2528,6 @@ fn run() -> Result<(), Box<dyn Error>> {
                     && !monitor_changed
                     && !wobbling
                 {
-                    soft!(cursor.set_hidden(safe_hide(frame_visible)));
                     continue;
                 }
                 grip_x += (target - grip_x) * (1.0 - (-10.0 * dt).exp());
@@ -2587,20 +2537,11 @@ fn run() -> Result<(), Box<dyn Error>> {
                 if press < 0.002 {
                     press = 0.0;
                 }
-                match render(&asset, current_style, mouse, rect, grip_x, press, phi) {
-                    Ok(visible) => {
-                        frame_visible = visible;
-                        soft!(cursor.set_hidden(safe_hide(visible)));
-                    }
-                    Err(error) => {
-                        soft!(cursor.set_hidden(false));
-                        frame_visible = false;
-                        BLOCK.store(false, Ordering::Relaxed);
-                        HIDE_CURSOR.store(false, Ordering::Relaxed);
-                        ShowWindow(hwnd, SW_HIDE);
-                        eprintln!("Pointer render failed; system cursor restored: {error}");
-                        ACTIVE.store(false, Ordering::Relaxed);
-                    }
+                if let Err(error) = render(&asset, current_style, mouse, rect, grip_x, press, phi) {
+                    BLOCK.store(false, Ordering::Relaxed);
+                    ShowWindow(hwnd, SW_HIDE);
+                    eprintln!("Pointer render failed: {error}");
+                    ACTIVE.store(false, Ordering::Relaxed);
                 }
                 last_mouse = mouse;
             } else {
@@ -2620,18 +2561,14 @@ fn main() {
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(25),
         )
-    } else if args.iter().any(|arg| arg == "--cursor-helper") {
-        cursor::helper()
-    } else if args.iter().any(|arg| arg == "--keep-cursor-visible") {
-        (|| -> Result<(), Box<dyn Error>> {
-            config::initialize()?;
-            HIDE_CURSOR.store(false, Ordering::Relaxed);
-            config::save()?;
-            if !cursor::restore_scheme() {
-                return Err("Could not restore Windows cursor scheme".into());
-            }
-            Ok(())
-        })()
+    } else if args.iter().any(|arg| {
+        matches!(
+            arg.as_str(),
+            "--cursor-helper" | "--keep-cursor-visible" | "--restore-cursor"
+                | "--cursor-test" | "--cursor-crash-test" | "--cursor-fingerprint"
+        )
+    }) {
+        Err("System cursor modification and its old commands have been removed".into())
     } else if let Some(position) = args.iter().position(|arg| arg == "--import-file") {
         (|| -> Result<(), Box<dyn Error>> {
             config::initialize()?;
@@ -2653,7 +2590,7 @@ fn main() {
             unsafe {
                 let hwnd = FindWindowW(wide("TinyHandWindowsPrototype").as_ptr(), null());
                 if hwnd.is_null() {
-                    return Err("TinyHand is not running".into());
+                    return Err("Mouse Sidekick is not running".into());
                 }
                 if PostMessageW(hwnd, tray::COMMAND, command, 0) == 0 {
                     return Err(std::io::Error::last_os_error().into());
@@ -2748,29 +2685,17 @@ fn main() {
             }
             Ok(())
         })()
-    } else if args.iter().any(|arg| arg == "--cursor-test") {
-        cursor::self_test(false)
-    } else if args.iter().any(|arg| arg == "--cursor-crash-test") {
-        cursor::self_test(true)
-    } else if args.iter().any(|arg| arg == "--cursor-fingerprint") {
-        cursor::fingerprint().map(|hash| println!("{hash}"))
-    } else if args.iter().any(|arg| arg == "--restore-cursor") {
-        if cursor::restore_scheme() {
-            Ok(())
-        } else {
-            Err("Could not restore cursor scheme".into())
-        }
     } else {
         run()
     };
     if let Err(error) = result {
-        eprintln!("TinyHand failed: {error}");
+        eprintln!("Mouse Sidekick failed: {error}");
         if !args.iter().any(|arg| arg.starts_with("--")) {
             unsafe {
                 MessageBoxW(
                     null_mut(),
                     wide(&error.to_string()).as_ptr(),
-                    wide("TinyHand").as_ptr(),
+                    wide("Mouse Sidekick").as_ptr(),
                     MB_OK | MB_ICONERROR,
                 );
             }

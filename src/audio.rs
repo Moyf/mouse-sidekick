@@ -176,7 +176,7 @@ impl Audio {
         // Even asynchronous playback may block during audio-device changes.
         // Never initialize or touch Windows audio on the render/input threads.
         let spawned = thread::Builder::new()
-            .name("TinyHand tap audio".into())
+            .name("Mouse Sidekick tap audio".into())
             .spawn(move || {
                 let mut cache = std::collections::HashMap::new();
                 while let Ok((index, volume)) = receive.recv() {

@@ -1,15 +1,19 @@
-# TinyHand Windows
+# Mouse Sidekick（鼠标小跟班）
 
-**安全默认：不隐藏系统指针。** 若主动开启隐藏，设置打开、暂停、渲染失败或窗口不可见时会恢复系统指针；关闭置顶时也不隐藏。启动先显示系统指针，再确认有效小手帧，避免两者同时消失。
+Windows 演示用的透明小手，跟随鼠标并可提供点击音效。这是受 [nilbuild/tinyhand](https://github.com/nilbuild/tinyhand) 启发的非官方 Windows 实现。感谢 Kamran Ahmed 和 TinyHand 项目。
+
+从 v0.7.1 开始，Mouse Sidekick 始终保留 Windows 系统指针，不替换指针，也不重设鼠标方案、主题或缩放比例。旧版的「隐藏系统鼠标」设置和快捷键会被忽略。
 
 ## 安装
 
-从 [GitHub Releases](https://github.com/Moyf/tinyhand-windows/releases) 下载 Windows 10/11 x64 版本：
+从 [GitHub Releases](https://github.com/Moyf/mouse-sidekick/releases) 下载 Windows 10/11 x64 的 v0.7.1 或更新版本：
 
-- `*-x64-Setup.exe`：按当前用户安装。从开始菜单启动 TinyHand Windows，也可在 Windows「已安装的应用」中卸载。
-- `*-x64-Portable.zip`：完整解压后双击 `tinyhand-windows.exe`，无需安装。便携版同样将设置与导入素材存到当前用户的 `%LOCALAPPDATA%\TinyHandWindows`。
+- `Mouse-Sidekick-*-x64-Setup.exe`：按当前用户安装。从开始菜单启动 Mouse Sidekick，也可在 Windows「已安装的应用」中卸载。
+- `Mouse-Sidekick-*-x64-Portable.zip`：完整解压后双击 `mouse-sidekick.exe`，无需安装。设置与导入素材沿用 `%LOCALAPPDATA%\TinyHandWindows`，旧设置可以继续使用。
 
-安装包和程序均未签名，Windows 可能显示 SmartScreen 提示。安装目录与便携 ZIP 都包含 `LICENSE`、上游 `LICENSE-TinyHand` 和依赖许可 `THIRD-PARTY-NOTICES.html`。卸载保留用户设置和已导入的素材。每次常规 [Actions 构建](https://github.com/Moyf/tinyhand-windows/actions/workflows/windows-packages.yml) 的 Artifacts 也可下载安装包与便携 ZIP。
+安装包和程序均未签名，Windows 可能显示 SmartScreen 提示。安装目录与便携 ZIP 都包含 `LICENSE`、上游 `LICENSE-TinyHand` 和依赖许可 `THIRD-PARTY-NOTICES.html`。卸载保留用户设置和已导入的素材。每次常规 [Actions 构建](https://github.com/Moyf/mouse-sidekick/actions/workflows/windows-packages.yml) 的 Artifacts 也可下载安装包与便携 ZIP。
+
+升级前请正常退出旧版 TinyHand Windows。如果曾用旧便携版开启自启动，请在新版设置中重新启用，以指向新版程序。如果旧版本已让 Windows 指针显示异常，请在 Windows 的鼠标指针设置中重新应用自己的方案及大小；Mouse Sidekick 不会代你恢复，以免覆盖自定义设置。
 
 ## 0.7 新增
 
@@ -24,7 +28,7 @@
 
 - **设置实时预览**：打开设置时小手继续渲染，修改样式 / 大小 / 阴影即时生效；小手渲染在设置窗口**之上**（穿透属性不影响设置操作），系统鼠标同时显示，关闭设置后恢复你选择的置顶状态。指针页**修改自动保存生效**（防抖约 300ms），不需要点应用。
 - **强力置顶可选**：默认关闭。需要盖过右键菜单 / 任务栏时，在 Settings → Pointer 或托盘菜单开启 "Aggressive re-top"（每 100ms 重顶）。
-- **全屏自动暂停**：检测到无边框全屏前台应用（游戏、F11 浏览器）时，自动隐藏小手与工具栏并恢复系统鼠标；退出全屏自动恢复。有标题栏的最大化窗口不会误触发。
+- **全屏自动暂停**：检测到无边框全屏前台应用（游戏、F11 浏览器）时，自动隐藏小手与工具栏；退出全屏自动恢复。有标题栏的最大化窗口不会误触发。
 - **工具栏 Pointer 按钮直接弹样式菜单**，选择更快；托盘缩略图画廊保留。
 - **自定义贴图管理**：右键缩略图可重命名（列表与文件同步改名）；文件缺失的记录启动时自动清理，删除入口对缺失文件同样有效。
 - **中英双语**：首次启动跟随系统 UI 语言；托盘 Language 子菜单或 Settings → System 可即时切换，无需重启。
@@ -37,7 +41,7 @@ Pointer 页提供阴影开关、强度 0–70%、柔化 1–12px、抬起距离 
 
 Styles 中右键自定义图片缩略图可编辑或删除；删除确认后仅将导入副本移入回收站。System 页正文可滚动，快捷键输入框自适应宽度。托盘右键已精简，完整选项统一进入 Settings。
 
-Settings、Styles 与自定义热点编辑器已改用 **egui / eframe**，统一深色侧栏界面。UI 使用 OpenGL（Glow）绘制，只有打开设置时才启动独立子进程；小手仍走原有 CPU + Win32，关闭设置后 UI 进程退出。打开设置时暂停点击拦截并恢复光标，避免影响编辑；软件退出会先恢复光标，再关闭 UI。
+Settings、Styles 与自定义热点编辑器已改用 **egui / eframe**，统一深色侧栏界面。UI 使用 OpenGL（Glow）绘制，只有打开设置时才启动独立子进程；小手仍走原有 CPU + Win32，关闭设置后 UI 进程退出。设置窗口内的点击不被演示模式拦截。
 
 样式网格可直接点击选择；勾选 Favorites only 后拖拽缩略图排序。Pointer / Sounds / System 页分别使用 Apply 保存编辑，Custom assets 页 Save 保存热点和连接点。
 
@@ -45,32 +49,29 @@ Settings、Styles 与自定义热点编辑器已改用 **egui / eframe**，统�
 - **Settings**：独立窗口，调整大小、音量、阴影、置顶、鼠标和工具栏。Apply 即时保存。
 - **Edit custom pointer**：选中导入图片，点预览或填百分比设置热点和杆子连接点，可开启杆子（纯色或复用内置杆子纹理，颜色可调）；贴图默认直立，可选跟随瞄准旋转、移动后物理晃动。不是自动切手腕的制作器。
 - **Delete current custom pointer**：确认后将导入副本移入回收站，原文件不动；内置图片不能删除。
-- **自定义快捷键 / 自启动 / 重置**：设置里编辑组合键，至少一个修饰键，冲突时拒绝并恢复旧注册。自启动默认关闭；重置保留导入素材，关闭隐藏鼠标。
+- **自定义快捷键 / 自启动 / 重置**：设置里编辑组合键，至少一个修饰键，冲突时拒绝并恢复旧注册。自启动默认关闭；重置保留导入素材。
 
-投影改为局部动态模糊，按下时靠近收紧、松开时恢复；配合原有按压缩放／回弹，不是逐像素复刻 macOS 阴影。锁屏／休眠自动停止拦截、恢复光标，不自动重开演示。
+投影改为局部动态模糊，按下时靠近收紧、松开时恢复；配合原有按压缩放／回弹，不是逐像素复刻 macOS 阴影。锁屏／休眠自动停止拦截，不自动重开演示。
 
 新开的设置／编辑窗按所在显示器 DPI 缩放，显示变化刷新布局；混合 DPI 跨屏、独占全屏仍需人工验收，安全桌面不承诺覆盖。默认快捷键文字未全部动态替换，以设置页为准。
 
-复用 [nilbuild/tinyhand](https://github.com/nilbuild/tinyhand) 的 Lavender 素材和指向算法，用 Rust + Win32 实现原生透明置顶小手。不是官方 Windows 版本。
-
 ## 用法
 
-从开始菜单运行，或双击便携版 `tinyhand-windows.exe`。后台运行，任务栏通知区域有紫色小手图标（可能收在折叠菜单里）。左键图标切换显示，右键打开菜单。
+从开始菜单运行，或双击便携版 `mouse-sidekick.exe`。后台运行，任务栏通知区域有紫色小手图标（可能收在折叠菜单里）。左键图标切换显示，右键打开菜单。
 
 | 操作 | 效果 |
 | --- | --- |
 | 移动鼠标 | 小手指向鼠标，杆子从当前显示器底部伸出 |
 | 底部工具栏 `<` / `>` | 切换 36 款手及激光点，点击样式名称打开菜单 |
 | 右键托盘 → Pointer style | 直接选择样式 |
-| 按住 Alt | 临时放行点击，显示系统鼠标；松开恢复 |
+| 按住 Alt | 临时放行点击；松开恢复演示模式的点击行为 |
 | 快速双击 Shift | 切换点击拦截 / 穿透；Shift 输入文字不触发 |
 | 点击 / 按住 | 小手回弹 / 按压；默认正常操作下面的应用 |
 | Ctrl + Alt + H | 开启 / 隐藏小手 |
 | Ctrl + Alt + B | 切换演示拦截模式（拦截左、右、中键点击） |
 | Ctrl + Alt + S | 开关敲击音效（默认 Thock，音量 30%） |
-| Ctrl + Alt + C | 开关隐藏系统鼠标（默认关闭） |
 | Ctrl + Alt + T | 显示 / 隐藏底部工具栏，小手保持显示；也可右键托盘切换 Show toolbar |
-| Ctrl + Alt + Esc | 恢复鼠标、隐藏小手并关闭拦截，仅小手显示时占用此快捷键；单独 Esc 不拦截 |
+| Ctrl + Alt + Esc | 隐藏小手并关闭拦截，仅小手显示时占用此快捷键；单独 Esc 不拦截 |
 | Ctrl + Alt + Q | 退出 |
 
 工具栏采用紧凑深色原生绘制：指针缩略图 / 名称直接打开 Styles；星号收藏当前样式；L / R 分别选择左右键音效；音量按钮直接打开音量列表；Settings 打开完整设置菜单。短横线只隐藏工具栏，Hide 隐藏整个指针。
@@ -85,21 +86,9 @@ Settings、Styles 与自定义热点编辑器已改用 **egui / eframe**，统�
 - **Import custom sound audio**：导入 WAV / MP3 / FLAC / OGG / M4A / AIFF（最多 10 秒、20 MB），按文件内容探测格式，多声道自动下混；自动出现在左右键音效列表。
 - **Favorites**：收藏当前指针，菜单快速切换；星号直接收藏 / 取消收藏。
 - **Pointer size / Hand shadow**：大小为屏幕高度 8–20%，阴影是局部轻量偏移阴影，不是原版完整抬起阴影动画。
-- **配置目录**：`%LOCALAPPDATA%\TinyHandWindows\settings.json`，导入素材复制到 `custom/`。样式、收藏、左右键音效、音量、大小、阴影、音效开关、鼠标隐藏与工具栏开关自动保存；演示拦截状态不保存，重启默认穿透。
+- **配置目录**：`%LOCALAPPDATA%\TinyHandWindows\settings.json`，导入素材复制到 `custom/`。样式、收藏、左右键音效、音量、大小、阴影、音效开关与工具栏开关自动保存；演示拦截状态不保存，重启默认穿透。
 
-小手隐藏、Ctrl + Alt + Esc、退出时恢复系统鼠标；鼠标移到任务栏、工具栏或打开托盘菜单时也临时恢复，这些区域点击不被拦截。没有画线和自动更新。窗口不抢焦点。安全桌面 / 独占全屏不保证支持；高权限应用上的输入行为需要另行验证。
-
-## 鼠标恢复保护
-
-Windows 的跨应用隐藏通过临时替换系统标准光标实现，不写注册表、不持久更改光标方案。独立 helper 进程保存原光标副本，主程序退出或崩溃（管道 EOF）后恢复。运行期间会看到两个同名进程，这是预期行为。自定义应用自行绘制的光标不保证隐藏。
-
-如果主程序和恢复进程同时被强制结束，可运行以下命令重新加载你配置的 Windows 光标方案：
-
-```powershell
-.\tinyhand-windows.exe --restore-cursor
-```
-
-系统光标替换在当前桌面全局生效，不建议与其他改光标工具同时使用。
+任务栏、工具栏和托盘菜单的点击不被拦截。没有画线和自动更新。窗口不抢焦点。安全桌面 / 独占全屏不保证支持；高权限应用上的输入行为需要另行验证。
 
 ## 开发
 
@@ -123,8 +112,8 @@ PNG 内嵌在 EXE 中，运行不需要额外资源。`--self-test` 检查素材
 - `image`：解码自定义贴图（PNG / JPG / BMP / GIF / WEBP / ICO / TIFF / TGA），导入时归一化。
 - `png`：解码内嵌素材。
 
-性能基准命令：`tinyhand-windows.exe --benchmark`。当前仍是 CPU 渲染，输入与音效已使用独立线程。
+性能基准命令：`mouse-sidekick.exe --benchmark`。当前仍是 CPU 渲染，输入与音效已使用独立线程。
 
 ## 许可证与来源
 
-Windows 移植采用 [MIT](LICENSE)。36 款小手 PNG、15 款 `tap_*.wav` 和部分几何算法来自 [nilbuild/tinyhand 的 `da98f98` 提交](https://github.com/nilbuild/tinyhand/commit/da98f98d529971297487b0ec6ef07dc549555686)。上游许可与 Kamran Ahmed 的署名保存在 [LICENSE-TinyHand](LICENSE-TinyHand)；分发时保留该声明。应用图标从上游 Lavender 手部素材生成。
+Windows 实现采用 [MIT](LICENSE)。36 款小手 PNG、15 款 `tap_*.wav` 以及 `ArmView.swift` 中的伸臂几何和指尖定位算法来自 [nilbuild/tinyhand 的 `da98f98` 提交](https://github.com/nilbuild/tinyhand/commit/da98f98d529971297487b0ec6ef07dc549555686)。图标由上游 Lavender 图片生成。该提交的 MIT 原文及 `Copyright (c) 2026 Kamran Ahmed` 保存在 [LICENSE-TinyHand](LICENSE-TinyHand)。安装包和便携 ZIP 另附运行依赖许可和源码链接（`THIRD-PARTY-NOTICES.html`）。

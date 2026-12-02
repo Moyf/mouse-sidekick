@@ -101,7 +101,6 @@ pub fn default_shortcuts() -> Vec<Shortcut> {
         (3, "Ctrl+Alt+Q"),
         (4, "Ctrl+Alt+Esc"),
         (5, "Ctrl+Alt+S"),
-        (6, "Ctrl+Alt+C"),
         (11, "Ctrl+Alt+T"),
     ]
     .into_iter()
@@ -110,6 +109,15 @@ pub fn default_shortcuts() -> Vec<Shortcut> {
         chord: chord.into(),
     })
     .collect()
+}
+
+fn deserialize_shortcuts<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<Shortcut>, D::Error> {
+    let mut shortcuts = Vec::<Shortcut>::deserialize(deserializer)?;
+    // Versions up to 0.7.0 assigned action 6 to system cursor hiding.
+    shortcuts.retain(|shortcut| shortcut.id != 6);
+    Ok(shortcuts)
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -121,7 +129,6 @@ pub struct Preferences {
     pub right_sound: Option<usize>,
     pub sound_enabled: bool,
     pub volume: u32,
-    pub hide_cursor: bool,
     pub toolbar: bool,
     pub size: u32,
     pub shadow: bool,
@@ -134,6 +141,7 @@ pub struct Preferences {
     pub favorites: Vec<usize>,
     pub custom_images: Vec<CustomFile>,
     pub custom_sounds: Vec<CustomFile>,
+    #[serde(deserialize_with = "deserialize_shortcuts")]
     pub shortcuts: Vec<Shortcut>,
     pub launch_at_login: bool,
     /// Dim the pointer while the Settings window is open (live preview
@@ -156,7 +164,6 @@ impl Default for Preferences {
             right_sound: None,
             sound_enabled: true,
             volume: 30,
-            hide_cursor: false,
             toolbar: true,
             size: 13,
             shadow: true,
@@ -274,7 +281,6 @@ pub fn initialize() -> Result<Preferences, Box<dyn Error>> {
     crate::RIGHT_SOUND.store(prefs.right_sound.unwrap_or(usize::MAX), Ordering::Relaxed);
     crate::SOUND.store(prefs.sound_enabled, Ordering::Relaxed);
     crate::VOLUME.store(prefs.volume, Ordering::Relaxed);
-    crate::HIDE_CURSOR.store(prefs.hide_cursor, Ordering::Relaxed);
     crate::SHOW_TOOLBAR.store(prefs.toolbar, Ordering::Relaxed);
     crate::POINTER_SIZE.store(prefs.size, Ordering::Relaxed);
     crate::SHADOW.store(prefs.shadow, Ordering::Relaxed);
@@ -301,7 +307,6 @@ pub fn save() -> Result<(), Box<dyn Error>> {
     };
     prefs.sound_enabled = crate::SOUND.load(Ordering::Relaxed);
     prefs.volume = crate::VOLUME.load(Ordering::Relaxed);
-    prefs.hide_cursor = crate::HIDE_CURSOR.load(Ordering::Relaxed);
     prefs.toolbar = crate::SHOW_TOOLBAR.load(Ordering::Relaxed);
     prefs.size = crate::POINTER_SIZE.load(Ordering::Relaxed);
     prefs.shadow = crate::SHADOW.load(Ordering::Relaxed);
@@ -407,7 +412,6 @@ pub fn apply(
     );
     crate::SOUND.store(proposed.sound_enabled, Ordering::Relaxed);
     crate::VOLUME.store(proposed.volume, Ordering::Relaxed);
-    crate::HIDE_CURSOR.store(proposed.hide_cursor, Ordering::Relaxed);
     crate::SHOW_TOOLBAR.store(proposed.toolbar, Ordering::Relaxed);
     crate::POINTER_SIZE.store(proposed.size, Ordering::Relaxed);
     crate::SHADOW.store(proposed.shadow, Ordering::Relaxed);
@@ -566,7 +570,6 @@ mod tests {
         assert_eq!(old.right_sound, None);
         assert!(old.always_on_top);
         assert!(!old.aggressive_topmost);
-        assert!(!old.hide_cursor);
         // Pre-0.7 editor JSON (hotspot/anchor/rod only) keeps rod defaults.
         let legacy: Preferences =
             serde_json::from_str(r#"{"custom_images":[{"name":"n","file":"custom/a.png","editor":{"rod":true}}]}"#)

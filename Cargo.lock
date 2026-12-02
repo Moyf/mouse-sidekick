@@ -1132,6 +1132,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "mouse-sidekick"
+version = "0.7.1"
+dependencies = [
+ "eframe",
+ "hound",
+ "image",
+ "png 0.17.16",
+ "serde",
+ "serde_json",
+ "symphonia",
+ "tiny-skia",
+ "windows-sys 0.59.0",
+ "winres",
+]
+
+[[package]]
 name = "moxcms"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2213,22 +2229,6 @@ dependencies = [
  "arrayref",
  "bytemuck",
  "strict-num",
-]
-
-[[package]]
-name = "tinyhand-windows"
-version = "0.7.0"
-dependencies = [
- "eframe",
- "hound",
- "image",
- "png 0.17.16",
- "serde",
- "serde_json",
- "symphonia",
- "tiny-skia",
- "windows-sys 0.59.0",
- "winres",
 ]
 
 [[package]]

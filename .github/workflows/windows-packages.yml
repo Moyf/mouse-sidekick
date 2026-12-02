@@ -40,12 +40,12 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path dist/portable | Out-Null
-          Copy-Item "target/$env:BUILD_TARGET/release/tinyhand-windows.exe", LICENSE, LICENSE-TinyHand -Destination dist/portable
+          Copy-Item "target/$env:BUILD_TARGET/release/mouse-sidekick.exe", LICENSE, LICENSE-TinyHand -Destination dist/portable
           cargo install cargo-about --version 0.9.3 --locked --features cli
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo about generate --locked --fail -o dist/portable/THIRD-PARTY-NOTICES.html packaging/notices.hbs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Compress-Archive -Path dist/portable/* -DestinationPath "dist/TinyHand-Windows-$env:APP_VERSION-x64-Portable.zip"
+          Compress-Archive -Path dist/portable/* -DestinationPath "dist/Mouse-Sidekick-$env:APP_VERSION-x64-Portable.zip"
       - name: Build per-user Inno Setup installer
         shell: pwsh
         run: |
@@ -82,25 +82,34 @@ jobs:
               $source = Get-FileHash (Join-Path 'dist/portable' $notice)
               if ($packaged.Hash -ne $source.Hash) { throw "Incorrect notice: $notice" }
             }
-            Invoke-CheckedProcess (Join-Path $directory 'tinyhand-windows.exe') '--self-test' -CaptureOutput
+            Invoke-CheckedProcess (Join-Path $directory 'mouse-sidekick.exe') '--self-test' -CaptureOutput
           }
 
-          $installer = "dist/TinyHand-Windows-$env:APP_VERSION-x64-Setup.exe"
-          $installed = Join-Path $env:RUNNER_TEMP 'TinyHand Installed'
-          $portable = Join-Path $env:RUNNER_TEMP 'TinyHand Portable'
-          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'TinyHand Test Profile'
-          Expand-Archive "dist/TinyHand-Windows-$env:APP_VERSION-x64-Portable.zip" $portable
+          $installer = "dist/Mouse-Sidekick-$env:APP_VERSION-x64-Setup.exe"
+          $installed = Join-Path $env:RUNNER_TEMP 'Mouse Sidekick Installed'
+          $portable = Join-Path $env:RUNNER_TEMP 'Mouse Sidekick Portable'
+          Expand-Archive "dist/Mouse-Sidekick-$env:APP_VERSION-x64-Portable.zip" $portable
           Test-Package $portable
           Invoke-CheckedProcess $installer "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$installed`""
           Test-Package $installed
+          $env:MOUSE_SIDEKICK_TEST_EXE = Join-Path $installed 'mouse-sidekick.exe'
+          cargo test --locked --target $env:BUILD_TARGET --test system_cursor
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Exercise the legacy upgrade slot without running the previous version.
+          $legacyExe = Join-Path $installed 'tinyhand-windows.exe'
+          Set-Content -Path $legacyExe -Value 'legacy placeholder'
+          Invoke-CheckedProcess $installer "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$installed`""
+          if ((Get-FileHash $legacyExe).Hash -ne (Get-FileHash $env:MOUSE_SIDEKICK_TEST_EXE).Hash) {
+            throw 'Upgrade did not replace the old executable with the fixed build.'
+          }
           $uninstaller = Get-ChildItem $installed -Filter 'unins*.exe'
           Invoke-CheckedProcess $uninstaller.FullName '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: tinyhand-windows-x64
+          name: mouse-sidekick-windows-x64
           path: |
-            dist/TinyHand-Windows-*-x64-Setup.exe
-            dist/TinyHand-Windows-*-x64-Portable.zip
+            dist/Mouse-Sidekick-*-x64-Setup.exe
+            dist/Mouse-Sidekick-*-x64-Portable.zip
           if-no-files-found: error
 
   release:
@@ -112,7 +121,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          name: tinyhand-windows-x64
+          name: mouse-sidekick-windows-x64
           path: packages
       - name: Publish Windows packages
         env:
@@ -120,8 +129,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" packages/TinyHand-Windows-* --clobber
+            gh release upload "$GITHUB_REF_NAME" packages/Mouse-Sidekick-* --clobber
           else
-            gh release create "$GITHUB_REF_NAME" packages/TinyHand-Windows-* --verify-tag --generate-notes \
-              --notes 'Windows x64 安装包和便携 ZIP 内的程序均未签名。'
+            gh release create "$GITHUB_REF_NAME" packages/Mouse-Sidekick-* --verify-tag --generate-notes \
+              --title "Mouse Sidekick $GITHUB_REF_NAME" \
+              --notes '移除了替换与重载系统指针的功能。升级前请退出旧版；若旧版本已影响系统指针，请手动重新应用自己的 Windows 鼠标方案和大小。本次 Windows x64 安装包和便携程序均未签名。'
           fi

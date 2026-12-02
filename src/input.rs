@@ -104,7 +104,7 @@ impl InputThread {
     pub fn start() -> Result<Self, Box<dyn Error>> {
         let (send, receive) = mpsc::sync_channel(1);
         let thread = thread::Builder::new()
-            .name("TinyHand mouse input".into())
+            .name("Mouse Sidekick mouse input".into())
             .spawn(move || unsafe {
                 let mut msg: MSG = std::mem::zeroed();
                 PeekMessageW(&mut msg, null_mut(), 0, 0, PM_NOREMOVE);

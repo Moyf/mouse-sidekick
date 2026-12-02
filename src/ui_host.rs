@@ -21,7 +21,7 @@ pub struct Reply {
 }
 
 /// UI is a separate process: a GPU/driver or window-loop failure must not block
-/// global input or prevent the presentation process from restoring the cursor.
+/// global input or the presentation loop.
 pub struct Host {
     child: Child,
     input: Option<ChildStdin>,

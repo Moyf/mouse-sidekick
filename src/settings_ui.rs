@@ -81,7 +81,7 @@ pub fn run(section: usize) -> Result<(), Box<dyn std::error::Error>> {
         ..Default::default()
     };
     eframe::run_native(
-        &lang::s("TinyHand · Settings", "TinyHand · 设置"),
+        &lang::s("Mouse Sidekick · Settings", "鼠标小跟班 · 设置"),
         options,
         Box::new(move |cc| Ok(Box::new(App::new(cc, prefs, section)))),
     )?;
@@ -238,7 +238,6 @@ impl App {
             self.prefs.shadow_distance,
             self.prefs.always_on_top,
             self.prefs.aggressive_topmost,
-            self.prefs.hide_cursor,
             self.prefs.toolbar,
             self.prefs.settings_transparent,
             self.prefs.settings_opacity,
@@ -311,13 +310,6 @@ impl App {
                     );
                 }
                 ui.checkbox(
-                    &mut self.prefs.hide_cursor,
-                    lang::s(
-                        "Hide system cursor while pointing (always visible in Settings)",
-                        "隐藏系统鼠标(设置时始终显示)",
-                    ),
-                );
-                ui.checkbox(
                     &mut self.prefs.toolbar,
                     lang::s("Show bottom toolbar", "显示底部工具栏"),
                 );
@@ -333,7 +325,6 @@ impl App {
                 self.prefs.shadow_distance,
                 self.prefs.always_on_top,
                 self.prefs.aggressive_topmost,
-                self.prefs.hide_cursor,
                 self.prefs.toolbar,
                 self.prefs.settings_transparent,
                 self.prefs.settings_opacity,
@@ -343,8 +334,8 @@ impl App {
         }
         if ui
             .button(lang::s(
-                "Restore cursor and stop presentation",
-                "恢复鼠标并停止演示",
+                "Stop presentation",
+                "停止演示",
             ))
             .clicked()
         {
@@ -498,8 +489,8 @@ impl App {
             ui,
             &lang::s("Sounds", "音效"),
             &lang::s(
-                "Independent left and right clicks. Volume only affects TinyHand.",
-                "左右键音效独立。音量只影响 TinyHand。",
+                "Independent left and right clicks. Volume only affects Mouse Sidekick.",
+                "左右键音效独立。音量只影响鼠标小跟班。",
             ),
         );
         // Sound choices apply live (debounced) like the pointer page.
@@ -612,7 +603,6 @@ impl App {
                         3 => lang::s("Exit", "退出"),
                         4 => lang::s("Safety stop", "安全停止"),
                         5 => lang::s("Sound", "音效"),
-                        6 => lang::s("Cursor", "鼠标"),
                         _ => lang::s("Toolbar", "工具栏"),
                     };
                     ui.label(name);
@@ -1018,7 +1008,7 @@ impl eframe::App for App {
             .exact_width(174.0)
             .show(ctx, |ui| {
                 ui.add_space(18.0);
-                ui.heading("TinyHand");
+                ui.heading("Mouse Sidekick");
                 ui.label(
                     RichText::new("DESKTOP POINTER")
                         .size(10.0)
@@ -1106,7 +1096,7 @@ impl eframe::App for App {
         }
         if let Some(command) = self.confirm {
             egui::Window::new(if command==34{lang::s("Delete imported copy?", "删除导入副本？")}else{lang::s("Reset settings?", "重置设置？")}).collapsible(false).resizable(false).show(ctx,|ui|{
-                ui.label(if command==34{lang::s("Only TinyHand's imported copy goes to Recycle Bin. Your original file is untouched.","只有 TinyHand 导入的副本会进回收站，你的原始文件不受影响。")}else{lang::s("Imported files stay. Preferences and favorites reset; cursor hiding is disabled.","导入的文件保留。偏好与收藏重置；隐藏鼠标会被关闭。")});
+                ui.label(if command==34{lang::s("Only Mouse Sidekick's imported copy goes to Recycle Bin. Your original file is untouched.","只有鼠标小跟班导入的副本会进回收站，你的原始文件不受影响。")}else{lang::s("Imported files stay. Preferences and favorites reset.","导入的文件保留。偏好与收藏重置。")});
                 ui.add_enabled_ui(self.pending.is_none(), |ui| { ui.horizontal(|ui| {
                     if ui.button(lang::s("Confirm","确认")).clicked(){self.confirm=None;
                         if command==34 {if let Some(index)=self.delete_target.take(){self.send(Request::DeleteImage(index));}}

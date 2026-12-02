@@ -1,4 +1,4 @@
-use crate::{ACTIVE, BLOCK, HIDE_CURSOR, SOUND, SUSPENDED, wide};
+use crate::{ACTIVE, BLOCK, SOUND, SUSPENDED, wide};
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 use std::{
@@ -104,7 +104,7 @@ impl Tray {
         data.hIcon = self.icon;
         data.uCallbackMessage = CALLBACK;
         let tip = wide(&format!(
-            "TinyHand | {} | {} | sound {} | cursor {}",
+            "Mouse Sidekick | {} | {} | sound {}",
             if ACTIVE.load(Ordering::Relaxed) {
                 "ON"
             } else {
@@ -119,11 +119,6 @@ impl Tray {
                 "on"
             } else {
                 "off"
-            },
-            if HIDE_CURSOR.load(Ordering::Relaxed) {
-                "hidden"
-            } else {
-                "visible"
             }
         ));
         let count = tip.len().min(data.szTip.len() - 1);
@@ -195,14 +190,6 @@ impl Tray {
                     11,
                     crate::lang::s("Show toolbar  (Ctrl+Alt+T)", "显示工具栏  (Ctrl+Alt+T)"),
                     crate::SHOW_TOOLBAR.load(Ordering::Relaxed),
-                ),
-                (
-                    6,
-                    crate::lang::s(
-                        "Hide system cursor  (Ctrl+Alt+C)",
-                        "隐藏系统鼠标  (Ctrl+Alt+C)",
-                    ),
-                    HIDE_CURSOR.load(Ordering::Relaxed),
                 ),
             ] {
                 AppendMenuW(
@@ -498,8 +485,8 @@ impl Tray {
                 MF_STRING,
                 7,
                 wide(&crate::lang::s(
-                    "Restore cursor + stop presentation  (Ctrl+Alt+Esc)",
-                    "恢复鼠标 + 停止演示  (Ctrl+Alt+Esc)",
+                    "Stop presentation  (Ctrl+Alt+Esc)",
+                    "停止演示  (Ctrl+Alt+Esc)",
                 ))
                 .as_ptr(),
             );
@@ -597,7 +584,7 @@ impl Tray {
                 menu,
                 MF_STRING,
                 7,
-                wide(&crate::lang::s("Restore cursor + stop", "恢复鼠标 + 停止")).as_ptr(),
+                wide(&crate::lang::s("Stop presentation", "停止演示")).as_ptr(),
             );
             AppendMenuW(
                 menu,

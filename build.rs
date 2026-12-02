@@ -39,8 +39,10 @@ fn main() {
     if icon.exists() {
         let mut resource = winres::WindowsResource::new();
         resource.set_icon(icon.to_str().unwrap());
+        resource.set("ProductName", "Mouse Sidekick");
+        resource.set("FileDescription", "Mouse Sidekick");
         resource
             .compile()
-            .expect("TinyHand Windows resource compilation failed");
+            .expect("Mouse Sidekick resource compilation failed");
     }
 }

@@ -1,9 +1,9 @@
 [package]
-name = "tinyhand-windows"
-version = "0.7.0"
+name = "mouse-sidekick"
+version = "0.7.1"
 edition = "2024"
 license = "MIT"
-description = "Minimal native Windows TinyHand prototype"
+description = "A Windows presentation pointer inspired by TinyHand"
 
 [dependencies]
 png = "0.17.16"
