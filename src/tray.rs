@@ -173,22 +173,22 @@ impl Tray {
             for (id, text, checked) in [
                 (
                     1,
-                    crate::lang::s("Show hand  (Ctrl+Alt+H)", "显示小手  (Ctrl+Alt+H)"),
+                    crate::lang::s("Show hand", "显示小手"),
                     ACTIVE.load(Ordering::Relaxed),
                 ),
                 (
                     2,
-                    crate::lang::s("Block clicks  (Ctrl+Alt+B)", "拦截点击  (Ctrl+Alt+B)"),
+                    crate::lang::s("Block clicks…", "拦截点击…"),
                     BLOCK.load(Ordering::Relaxed),
                 ),
                 (
                     5,
-                    crate::lang::s("Tap sound  (Ctrl+Alt+S)", "敲击音效  (Ctrl+Alt+S)"),
+                    crate::lang::s("Tap sound", "敲击音效"),
                     SOUND.load(Ordering::Relaxed),
                 ),
                 (
                     11,
-                    crate::lang::s("Show toolbar  (Ctrl+Alt+T)", "显示工具栏  (Ctrl+Alt+T)"),
+                    crate::lang::s("Show toolbar", "显示工具栏"),
                     crate::SHOW_TOOLBAR.load(Ordering::Relaxed),
                 ),
             ] {
@@ -484,17 +484,13 @@ impl Tray {
                 menu,
                 MF_STRING,
                 7,
-                wide(&crate::lang::s(
-                    "Stop presentation  (Ctrl+Alt+Esc)",
-                    "停止演示  (Ctrl+Alt+Esc)",
-                ))
-                .as_ptr(),
+                wide(&crate::lang::s("Stop presentation", "停止演示")).as_ptr(),
             );
             AppendMenuW(
                 menu,
                 MF_STRING,
                 3,
-                wide(&crate::lang::s("Exit  (Ctrl+Alt+Q)", "退出  (Ctrl+Alt+Q)")).as_ptr(),
+                wide(&crate::lang::s("Exit", "退出")).as_ptr(),
             );
             // Dedicated toolbar choices use their actual submenu directly.
             let popup = match section {
@@ -561,7 +557,7 @@ impl Tray {
             ] {
                 let chord = shortcuts
                     .iter()
-                    .find(|s| s.id == id)
+                    .find(|s| s.id == id && s.enabled)
                     .map(|s| format!("\t{}", s.chord))
                     .unwrap_or_default();
                 AppendMenuW(

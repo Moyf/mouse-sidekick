@@ -6,7 +6,7 @@ Windows 演示用的透明小手，跟随鼠标并可提供点击音效。这是
 
 ## 安装
 
-从 [GitHub Releases](https://github.com/Moyf/mouse-sidekick/releases) 下载 Windows 10/11 x64 的 v0.7.1 或更新版本：
+从 [GitHub Releases](https://github.com/Moyf/mouse-sidekick/releases) 下载 Windows 10/11 x64 的 v0.7.2 或更新版本：
 
 - `Mouse-Sidekick-*-x64-Setup.exe`：按当前用户安装。从开始菜单启动 Mouse Sidekick，也可在 Windows「已安装的应用」中卸载。
 - `Mouse-Sidekick-*-x64-Portable.zip`：完整解压后双击 `mouse-sidekick.exe`，无需安装。设置与导入素材沿用 `%LOCALAPPDATA%\TinyHandWindows`，旧设置可以继续使用。
@@ -53,7 +53,7 @@ Settings、Styles 与自定义热点编辑器已改用 **egui / eframe**，统�
 
 投影改为局部动态模糊，按下时靠近收紧、松开时恢复；配合原有按压缩放／回弹，不是逐像素复刻 macOS 阴影。锁屏／休眠自动停止拦截，不自动重开演示。
 
-新开的设置／编辑窗按所在显示器 DPI 缩放，显示变化刷新布局；混合 DPI 跨屏、独占全屏仍需人工验收，安全桌面不承诺覆盖。默认快捷键文字未全部动态替换，以设置页为准。
+新开的设置／编辑窗按所在显示器 DPI 缩放，显示变化刷新布局；混合 DPI 跨屏、独占全屏仍需人工验收，安全桌面不承诺覆盖。
 
 ## 用法
 
@@ -64,17 +64,15 @@ Settings、Styles 与自定义热点编辑器已改用 **egui / eframe**，统�
 | 移动鼠标 | 小手指向鼠标，杆子从当前显示器底部伸出 |
 | 底部工具栏 `<` / `>` | 切换 36 款手及激光点，点击样式名称打开菜单 |
 | 右键托盘 → Pointer style | 直接选择样式 |
-| 按住 Alt | 临时放行点击；松开恢复演示模式的点击行为 |
-| 快速双击 Shift | 切换点击拦截 / 穿透；Shift 输入文字不触发 |
+| 右键托盘 → 拦截点击 | 确认后才拦截其他应用的左、右、中键；再次选择可关闭 |
+| 拦截时按 Esc | 立即恢复穿透；不会预先注册或占用 Esc |
+| 拦截时按住 Alt | 临时放行点击；松开继续拦截 |
+| 快速双击 Shift（默认关闭） | 在设置中单独启用后才识别；从穿透切到拦截仍须确认 |
 | 点击 / 按住 | 小手回弹 / 按压；默认正常操作下面的应用 |
-| Ctrl + Alt + H | 开启 / 隐藏小手 |
-| Ctrl + Alt + B | 切换演示拦截模式（拦截左、右、中键点击） |
-| Ctrl + Alt + S | 开关敲击音效（默认 Thock，音量 30%） |
-| Ctrl + Alt + T | 显示 / 隐藏底部工具栏，小手保持显示；也可右键托盘切换 Show toolbar |
-| Ctrl + Alt + Esc | 隐藏小手并关闭拦截，仅小手显示时占用此快捷键；单独 Esc 不拦截 |
-| Ctrl + Alt + Q | 退出 |
 
-工具栏采用紧凑深色原生绘制：指针缩略图 / 名称直接打开 Styles；星号收藏当前样式；L / R 分别选择左右键音效；音量按钮直接打开音量列表；Settings 打开完整设置菜单。短横线只隐藏工具栏，Hide 隐藏整个指针。
+「设置 → 系统」中，每个快捷键输入框右侧都有独立开关。新安装或从旧配置升级时，原组合键文字保留，所有开关初始关闭。启用单项后点击「应用系统设置」；关闭会释放组合键。可选的「安全停止」组合键只在拦截期间注册，停止拦截后即释放。启动、重启、锁屏、休眠、退出全屏暂停及打开设置都不会自动开启拦截。
+
+工具栏采用紧凑深色原生绘制：指针缩略图 / 名称直接打开 Styles；星号收藏当前样式；L / R 分别选择左右键音效；音量按钮直接打开音量列表；Settings 打开完整设置菜单。拦截期间可点击「停止拦截」。短横线只隐藏工具栏，Hide 隐藏整个指针。
 
 右键托盘可从 15 款音效和导入的音频中选择，通过 Volume 菜单调节 0–100% 音量。右键默认 Inherit left，可选另一个音效。只调整本程序采样幅度，不修改系统总音量。
 
@@ -89,6 +87,10 @@ Settings、Styles 与自定义热点编辑器已改用 **egui / eframe**，统�
 - **配置目录**：`%LOCALAPPDATA%\TinyHandWindows\settings.json`，导入素材复制到 `custom/`。样式、收藏、左右键音效、音量、大小、阴影、音效开关与工具栏开关自动保存；演示拦截状态不保存，重启默认穿透。
 
 任务栏、工具栏和托盘菜单的点击不被拦截。没有画线和自动更新。窗口不抢焦点。安全桌面 / 独占全屏不保证支持；高权限应用上的输入行为需要另行验证。
+
+### Keyboard shortcuts and click blocking
+
+Clicks pass through by default, including at launch, after restart and after automatic fullscreen pause. Each shortcut has its own switch in Settings → System, initially off even when an older chord is retained. Double-tap Shift is a separate opt-in setting. Starting click blocking requires confirmation from the tray, an enabled shortcut or the enabled gesture. While blocking, press Esc or click Stop in the toolbar to restore clicks. Esc is not reserved as a global hotkey; the optional Safety stop shortcut is reserved only while blocking.
 
 ## 开发
 

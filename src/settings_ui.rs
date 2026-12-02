@@ -544,8 +544,8 @@ impl App {
             ui,
             &lang::s("System", "系统"),
             &lang::s(
-                "Changes are checked before replacing your current shortcuts.",
-                "修改会先校验，再替换当前快捷键。",
+                "Shortcuts are off by default. Enable only the ones you want, then apply.",
+                "快捷键默认关闭。开启需要的项目后，点击应用。",
             ),
         );
         ui.checkbox(
@@ -593,7 +593,7 @@ impl App {
                 }
             });
         egui::Grid::new("shortcuts")
-            .num_columns(2)
+            .num_columns(3)
             .min_col_width(105.0)
             .show(ui, |ui| {
                 for shortcut in &mut self.prefs.shortcuts {
@@ -601,22 +601,31 @@ impl App {
                         1 => lang::s("Show / hide", "显示 / 隐藏"),
                         2 => lang::s("Block clicks", "拦截点击"),
                         3 => lang::s("Exit", "退出"),
-                        4 => lang::s("Safety stop", "安全停止"),
+                        4 => lang::s("Safety stop (while blocking)", "安全停止（仅拦截时）"),
                         5 => lang::s("Sound", "音效"),
                         _ => lang::s("Toolbar", "工具栏"),
                     };
                     ui.label(name);
-                    let width = (ui.available_width() - 16.0).clamp(170.0, 360.0);
+                    let width = (ui.available_width() - 95.0).clamp(130.0, 300.0);
                     ui.add_sized(
                         [width, 30.0],
                         egui::TextEdit::singleline(&mut shortcut.chord),
                     );
+                    ui.checkbox(&mut shortcut.enabled, lang::s("Enabled", "启用"));
                     ui.end_row();
                 }
             });
         ui.label(lang::s(
             "Ctrl / Alt / Shift / Win + letter, digit, F1–F24 or Esc. A modifier is required.",
             "Ctrl / Alt / Shift / Win + 字母、数字、F1–F24 或 Esc。必须带修饰键。",
+        ));
+        ui.checkbox(
+            &mut self.prefs.double_shift_blocks_clicks,
+            lang::s("Double-tap Shift to toggle click blocking", "双击 Shift 切换鼠标拦截"),
+        );
+        ui.label(lang::s(
+            "Optional; turning this on does not block clicks. Starting click blocking always asks for confirmation. Esc stops blocking without reserving a shortcut.",
+            "可选；启用该手势不会立刻拦截。开始拦截前仍会询问确认。拦截中按 Esc 可立即退出，不预占快捷键。",
         ));
         if ui
             .button(lang::s("Apply system settings", "应用系统设置"))

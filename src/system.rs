@@ -1,4 +1,5 @@
-use std::{error::Error, ptr::null_mut};
+use crate::config::Shortcut;
+use std::{collections::HashSet, error::Error, ptr::null_mut};
 use windows_sys::Win32::{Foundation::*, System::Registry::*, UI::Input::KeyboardAndMouse::*};
 
 pub fn parse_chord(chord: &str) -> Result<(u32, u32), String> {
@@ -39,83 +40,105 @@ pub fn parse_chord(chord: &str) -> Result<(u32, u32), String> {
     Ok((modifiers, key.ok_or("Missing shortcut key")?))
 }
 
-pub fn register(hwnd: HWND, shortcuts: &[crate::config::Shortcut]) -> Result<(), Box<dyn Error>> {
-    let mut registered = Vec::new();
-    for shortcut in shortcuts {
-        let (modifiers, key) = parse_chord(&shortcut.chord)?;
-        if unsafe { RegisterHotKey(hwnd, shortcut.id, modifiers, key) } == 0 {
-            for id in registered {
-                unsafe {
-                    UnregisterHotKey(hwnd, id);
-                }
+const SAFETY_STOP: i32 = 4;
+
+pub struct Hotkeys {
+    hwnd: HWND,
+    registered: Vec<Shortcut>,
+}
+
+impl Hotkeys {
+    pub fn start(hwnd: HWND, shortcuts: &[Shortcut]) -> (Self, Vec<String>) {
+        let mut hotkeys = Self { hwnd, registered: Vec::new() };
+        let mut skipped = Vec::new();
+        for shortcut in shortcuts.iter().filter(|s| s.enabled && s.id != SAFETY_STOP) {
+            if hotkeys.register(shortcut).is_err() {
+                skipped.push(shortcut.chord.clone());
             }
+        }
+        (hotkeys, skipped)
+    }
+
+    fn register(&mut self, shortcut: &Shortcut) -> Result<(), Box<dyn Error>> {
+        let (modifiers, key) = parse_chord(&shortcut.chord)?;
+        if unsafe { RegisterHotKey(self.hwnd, shortcut.id, modifiers, key) } == 0 {
             return Err(format!("Shortcut unavailable: {}", shortcut.chord).into());
         }
-        registered.push(shortcut.id);
+        self.registered.push(shortcut.clone());
+        Ok(())
     }
-    Ok(())
-}
 
-/// Register every shortcut that is free and return the chords that had to
-/// be skipped (already owned by another program, or invalid). Startup uses
-/// this so an occupied hotkey degrades to a missing shortcut — the pointer
-/// itself does not depend on hotkeys, and the tray menu covers the same
-/// actions — instead of aborting the whole process. Settings keeps the
-/// strict `register`, where a conflict must be rejected so the user picks
-/// another chord.
-pub fn register_best_effort(
-    hwnd: HWND,
-    shortcuts: &[crate::config::Shortcut],
-) -> Vec<String> {
-    let mut skipped = Vec::new();
-    for shortcut in shortcuts {
-        let (modifiers, key) = match parse_chord(&shortcut.chord) {
-            Ok(chord) => chord,
-            Err(_) => {
-                skipped.push(shortcut.chord.clone());
-                continue;
+    fn release(&mut self, id: i32) {
+        if let Some(index) = self.registered.iter().position(|s| s.id == id) {
+            unsafe { UnregisterHotKey(self.hwnd, id) };
+            self.registered.swap_remove(index);
+        }
+    }
+
+    pub fn contains(&self, id: i32) -> bool {
+        self.registered.iter().any(|s| s.id == id)
+    }
+
+    pub fn begin_blocking(&mut self, shortcuts: &[Shortcut]) -> Result<(), Box<dyn Error>> {
+        if let Some(shortcut) = shortcuts.iter().find(|s| s.id == SAFETY_STOP && s.enabled) {
+            self.register(shortcut)?;
+        }
+        Ok(())
+    }
+
+    pub fn end_blocking(&mut self) {
+        self.release(SAFETY_STOP);
+    }
+
+    pub fn replace(&mut self, shortcuts: &[Shortcut]) -> Result<(), Box<dyn Error>> {
+        let mut chords = HashSet::new();
+        for shortcut in shortcuts.iter().filter(|s| s.enabled) {
+            if !chords.insert(parse_chord(&shortcut.chord)?) {
+                return Err("Duplicate enabled shortcut chords".into());
             }
-        };
-        if unsafe { RegisterHotKey(hwnd, shortcut.id, modifiers, key) } == 0 {
-            skipped.push(shortcut.chord.clone());
         }
+        let safety_active = self.contains(SAFETY_STOP);
+        let desired: Vec<_> = shortcuts.iter()
+            .filter(|s| s.enabled && (s.id != SAFETY_STOP || safety_active))
+            .collect();
+        let released: Vec<_> = self.registered.iter()
+            .filter(|s| !desired.contains(s))
+            .cloned()
+            .collect();
+        for shortcut in &released {
+            self.release(shortcut.id);
+        }
+        let mut added = Vec::new();
+        for shortcut in desired {
+            if !self.contains(shortcut.id) {
+                if let Err(error) = self.register(shortcut) {
+                    for id in added {
+                        self.release(id);
+                    }
+                    let mut failed = Vec::new();
+                    for previous in &released {
+                        if let Err(restore_error) = self.register(previous) {
+                            failed.push(restore_error.to_string());
+                        }
+                    }
+                    if !failed.is_empty() {
+                        return Err(format!("{error}; rollback: {}", failed.join("; ")).into());
+                    }
+                    return Err(error);
+                }
+                added.push(shortcut.id);
+            }
+        }
+        Ok(())
     }
-    skipped
 }
 
-pub fn replace_shortcuts(
-    hwnd: HWND,
-    new: Vec<crate::config::Shortcut>,
-) -> Result<(), Box<dyn Error>> {
-    let old = crate::config::CONFIG
-        .lock()
-        .unwrap()
-        .as_ref()
-        .unwrap()
-        .shortcuts
-        .clone();
-    let mut chords = std::collections::HashSet::new();
-    for shortcut in &new {
-        if !chords.insert(parse_chord(&shortcut.chord)?) {
-            return Err("Duplicate shortcut chords".into());
+impl Drop for Hotkeys {
+    fn drop(&mut self) {
+        for shortcut in &self.registered {
+            unsafe { UnregisterHotKey(self.hwnd, shortcut.id) };
         }
     }
-    for shortcut in &old {
-        unsafe {
-            UnregisterHotKey(hwnd, shortcut.id);
-        }
-    }
-    if let Err(error) = register(hwnd, &new) {
-        let _ = register(hwnd, &old);
-        return Err(error);
-    }
-    crate::config::CONFIG
-        .lock()
-        .unwrap()
-        .as_mut()
-        .unwrap()
-        .shortcuts = new;
-    crate::config::save()
 }
 
 pub fn launch_at_login(enabled: bool) -> Result<(), Box<dyn Error>> {
@@ -373,6 +396,38 @@ pub fn move_favorite(up: bool) -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hotkeys_reserve_only_enabled_chords_and_rollback_conflicts() {
+        let chord = |id, chord: &str, enabled| Shortcut { id, chord: chord.into(), enabled };
+        let free = chord(1, "Ctrl+Alt+Shift+F23", false);
+        let conflicting = chord(1, "Ctrl+Alt+Shift+F22", true);
+        let safety = chord(SAFETY_STOP, "Ctrl+Alt+Shift+F21", true);
+        let (mut hotkeys, skipped) = Hotkeys::start(null_mut(), &[free.clone(), safety.clone()]);
+        assert!(skipped.is_empty());
+
+        let (mut other, skipped) = Hotkeys::start(null_mut(), &[
+            chord(50, &free.chord, true),
+            chord(51, &conflicting.chord, true),
+            chord(52, &safety.chord, true),
+        ]);
+        assert!(skipped.is_empty(), "disabled and idle safety chords remain free");
+        assert!(hotkeys.begin_blocking(&[safety.clone()]).is_err());
+        other.release(52);
+        hotkeys.begin_blocking(&[safety]).unwrap();
+        assert!(hotkeys.contains(SAFETY_STOP));
+        hotkeys.end_blocking();
+        assert!(!hotkeys.contains(SAFETY_STOP));
+
+        other.release(50);
+        hotkeys.replace(&[chord(1, &free.chord, true)]).unwrap();
+        assert!(hotkeys.replace(&[conflicting]).is_err());
+        assert!(hotkeys.contains(1));
+        assert!(other.register(&chord(50, &free.chord, true)).is_err());
+        hotkeys.replace(&[free.clone()]).unwrap();
+        assert!(!hotkeys.contains(1));
+        other.register(&chord(50, &free.chord, true)).unwrap();
+    }
     #[test]
     fn shortcut_parser_requires_modifier_and_one_key() {
         assert_eq!(

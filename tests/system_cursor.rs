@@ -9,13 +9,17 @@ use std::{
 use windows_sys::Win32::{
     Foundation::HWND,
     Graphics::Gdi::{BITMAP, DeleteObject, GetBitmapBits, GetObjectW, HBITMAP},
+    UI::HiDpi::{
+        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForSystem, GetDpiForWindow,
+        SetProcessDpiAwarenessContext,
+    },
     UI::WindowsAndMessaging::*,
 };
 
 const WINDOW_CLASS: &str = "TinyHandWindowsPrototype";
 const LEGACY_PREFS: &str = r#"{
   "hide_cursor":true, "size":18,
-  "shortcuts":[{"id":4,"chord":"Ctrl+Alt+Esc"},{"id":6,"chord":"Ctrl+Alt+C"}]
+  "shortcuts":[{"id":4,"chord":"Ctrl+Alt+Esc"},{"id":6,"chord":"Ctrl+Alt+C"},{"id":1,"chord":"Ctrl+Alt+Shift+F24"}]
 }"#;
 
 #[derive(Debug, PartialEq)]
@@ -62,6 +66,7 @@ struct Cursor {
 
 #[derive(Debug, PartialEq)]
 struct SystemAppearance {
+    system_dpi: u32,
     cursor_size: (i32, i32),
     cursors: Vec<Cursor>,
     preferences: Vec<(bool, Vec<u8>)>,
@@ -102,6 +107,7 @@ fn appearance() -> SystemAppearance {
     })
     .collect();
     SystemAppearance {
+        system_dpi: unsafe { GetDpiForSystem() },
         cursor_size: unsafe { (GetSystemMetrics(SM_CXCURSOR), GetSystemMetrics(SM_CYCURSOR)) },
         cursors,
         preferences,
@@ -110,6 +116,10 @@ fn appearance() -> SystemAppearance {
 
 fn unchanged(before: &SystemAppearance, phase: &str) {
     let after = appearance();
+    assert_eq!(
+        before.system_dpi, after.system_dpi,
+        "system DPI changed: {phase}"
+    );
     assert!(
         before.cursor_size == after.cursor_size,
         "cursor size changed: {phase}"
@@ -182,6 +192,7 @@ fn check_lifecycle(exe: &Path, profile: &Path, legacy: bool) {
             }
     });
     unchanged(&before, "startup");
+    assert_ne!(unsafe { GetDpiForWindow(hwnd) }, 0);
     if legacy {
         send(hwnd, WM_APP + 2, 25); // Settings
         eventually(|| fs::read_to_string(&settings).is_ok_and(|value| value != LEGACY_PREFS));
@@ -189,8 +200,11 @@ fn check_lifecycle(exe: &Path, profile: &Path, legacy: bool) {
             serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
         assert!(prefs.get("hide_cursor").is_none());
         assert_eq!(prefs["size"], 18);
-        assert_eq!(prefs["shortcuts"].as_array().unwrap().len(), 1);
-        assert_eq!(prefs["shortcuts"][0]["id"], 4);
+        let shortcuts = prefs["shortcuts"].as_array().unwrap();
+        assert!(shortcuts.iter().all(|s| s["enabled"] == false));
+        assert!(shortcuts.iter().all(|s| s["id"] != 6));
+        assert_eq!(shortcuts[0]["chord"], "Ctrl+Alt+Shift+F24");
+        assert_eq!(prefs["double_shift_blocks_clicks"], false);
         unchanged(&before, "opening Settings with legacy preferences");
         send(hwnd, WM_POWERBROADCAST, PBT_APMSUSPEND as usize);
     } else {
@@ -210,6 +224,7 @@ fn check_lifecycle(exe: &Path, profile: &Path, legacy: bool) {
 
 #[test]
 fn overlay_does_not_reconfigure_system_cursors() {
+    unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     let exe = std::env::var_os("MOUSE_SIDEKICK_TEST_EXE")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_mouse-sidekick")));

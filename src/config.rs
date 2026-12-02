@@ -93,6 +93,8 @@ pub fn valid_rod_style(style: usize) -> bool {
 pub struct Shortcut {
     pub id: i32,
     pub chord: String,
+    #[serde(default)]
+    pub enabled: bool,
 }
 pub fn default_shortcuts() -> Vec<Shortcut> {
     [
@@ -107,6 +109,7 @@ pub fn default_shortcuts() -> Vec<Shortcut> {
     .map(|(id, chord)| Shortcut {
         id,
         chord: chord.into(),
+        enabled: false,
     })
     .collect()
 }
@@ -114,10 +117,12 @@ pub fn default_shortcuts() -> Vec<Shortcut> {
 fn deserialize_shortcuts<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Vec<Shortcut>, D::Error> {
-    let mut shortcuts = Vec::<Shortcut>::deserialize(deserializer)?;
-    // Versions up to 0.7.0 assigned action 6 to system cursor hiding.
-    shortcuts.retain(|shortcut| shortcut.id != 6);
-    Ok(shortcuts)
+    let stored = Vec::<Shortcut>::deserialize(deserializer)?;
+    // Drop retired IDs (including the former cursor-hiding shortcut) and
+    // fill missing actions without enabling any shortcut.
+    Ok(default_shortcuts().into_iter().map(|default| {
+        stored.iter().find(|s| s.id == default.id).cloned().unwrap_or(default)
+    }).collect())
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -143,6 +148,7 @@ pub struct Preferences {
     pub custom_sounds: Vec<CustomFile>,
     #[serde(deserialize_with = "deserialize_shortcuts")]
     pub shortcuts: Vec<Shortcut>,
+    pub double_shift_blocks_clicks: bool,
     pub launch_at_login: bool,
     /// Dim the pointer while the Settings window is open (live preview
     /// without blocking the view).
@@ -177,6 +183,7 @@ impl Default for Preferences {
             custom_images: Vec::new(),
             custom_sounds: Vec::new(),
             shortcuts: default_shortcuts(),
+            double_shift_blocks_clicks: false,
             launch_at_login: false,
             settings_transparent: false,
             settings_opacity: 50,
@@ -334,7 +341,7 @@ pub fn save() -> Result<(), Box<dyn Error>> {
 /// Apply UI edits only after all validation, retaining imported asset ownership
 /// in the presentation process rather than trusting arbitrary UI file paths.
 pub fn apply(
-    hwnd: windows_sys::Win32::Foundation::HWND,
+    hotkeys: &mut crate::system::Hotkeys,
     mut proposed: Preferences,
 ) -> Result<(), Box<dyn Error>> {
     if !(8..=20).contains(&proposed.size) || proposed.volume > 100 {
@@ -381,13 +388,13 @@ pub fn apply(
         }
     }
     if old.shortcuts != proposed.shortcuts {
-        crate::system::replace_shortcuts(hwnd, proposed.shortcuts.clone())?;
+        hotkeys.replace(&proposed.shortcuts)?;
     }
     if old.launch_at_login != proposed.launch_at_login
         && let Err(error) = crate::system::launch_at_login(proposed.launch_at_login)
     {
         if old.shortcuts != proposed.shortcuts {
-            let _ = crate::system::replace_shortcuts(hwnd, old.shortcuts.clone());
+            let _ = hotkeys.replace(&old.shortcuts);
         }
         return Err(error);
     }
@@ -427,6 +434,7 @@ pub fn apply(
     crate::SETTINGS_OPACITY.store(proposed.settings_opacity.clamp(20, 90), Ordering::Relaxed);
     crate::lang::set(crate::lang::from_tag(&proposed.language));
     proposed.language = crate::lang::tag(crate::lang::current()).into();
+    crate::input::set_shift_enabled(proposed.double_shift_blocks_clicks);
     *CONFIG.lock().unwrap() = Some(proposed);
     save()
 }

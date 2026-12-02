@@ -133,5 +133,5 @@ jobs:
           else
             gh release create "$GITHUB_REF_NAME" packages/Mouse-Sidekick-* --verify-tag --generate-notes \
               --title "Mouse Sidekick $GITHUB_REF_NAME" \
-              --notes '移除了替换与重载系统指针的功能。升级前请退出旧版；若旧版本已影响系统指针，请手动重新应用自己的 Windows 鼠标方案和大小。本次 Windows x64 安装包和便携程序均未签名。'
+              --notes '快捷键和双击 Shift 手势默认关闭，开始拦截点击须确认。拦截时可按 Esc 立即恢复穿透。继续保留 Windows 系统指针修复；安装包和便携程序均未签名。'
           fi

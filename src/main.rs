@@ -57,6 +57,54 @@ static SHOW_TOOLBAR: AtomicBool = AtomicBool::new(true);
 static UI_OPEN: AtomicBool = AtomicBool::new(false);
 thread_local! { static BUTTON_POLICY: std::cell::Cell<[bool; 3]> = const { std::cell::Cell::new([false; 3]) }; }
 
+fn can_block_clicks() -> bool {
+    ACTIVE.load(Ordering::Relaxed)
+        && !SUSPENDED.load(Ordering::Relaxed)
+        && !FS_PAUSE.load(Ordering::Relaxed)
+        && !UI_OPEN.load(Ordering::Relaxed)
+}
+
+fn stop_blocking(hotkeys: &mut system::Hotkeys) {
+    BLOCK.store(false, Ordering::Relaxed);
+    hotkeys.end_blocking();
+}
+
+fn mouse_button_down() -> bool {
+    [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON]
+        .into_iter()
+        .any(|button| unsafe { GetAsyncKeyState(button as i32) < 0 })
+}
+
+fn confirm_blocking(hwnd: HWND) -> bool {
+    unsafe {
+        MessageBoxW(
+            hwnd,
+            wide(&lang::s(
+                "Start blocking left, right and middle clicks in other apps? Press Esc at any time to immediately let clicks through. The taskbar and Mouse Sidekick controls remain clickable.",
+                "开始拦截其他应用的鼠标左键、右键和中键？随时按 Esc 可立即恢复点击；任务栏和鼠标小跟班的控件仍可点击。",
+            )).as_ptr(),
+            wide(&lang::s("Block clicks for this presentation?", "本次演示要拦截点击吗？")).as_ptr(),
+            MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND,
+        ) == IDYES
+    }
+}
+
+fn toggle_blocking(
+    hotkeys: &mut system::Hotkeys,
+    shortcuts: &[config::Shortcut],
+    ready: impl Fn() -> bool,
+    confirm: impl FnOnce() -> bool,
+) -> Result<(), Box<dyn Error>> {
+    if BLOCK.load(Ordering::Relaxed) {
+        stop_blocking(hotkeys);
+    } else if ready() && confirm() && ready() {
+        hotkeys.end_blocking(); // An Escape cleanup message may still be queued.
+        hotkeys.begin_blocking(shortcuts)?;
+        BLOCK.store(true, Ordering::Relaxed);
+    }
+    Ok(())
+}
+
 fn windows_dpi(hwnd: HWND) -> f32 {
     unsafe { (GetDpiForWindow(hwnd).max(96) as f32 / 96.0).clamp(1.0, 3.0) }
 }
@@ -1735,9 +1783,6 @@ impl Drop for Resources {
         ACTIVE.store(false, Ordering::Relaxed);
         unsafe {
             self.input.take();
-            for id in 1..=11 {
-                UnregisterHotKey(self.hwnd, id);
-            }
             KillTimer(self.hwnd, 1);
             KillTimer(self.hwnd, 2);
             windows_sys::Win32::System::RemoteDesktop::WTSUnRegisterSessionNotification(self.hwnd);
@@ -1897,11 +1942,12 @@ fn run() -> Result<(), Box<dyn Error>> {
             return Ok(());
         }
         tray::refresh_taskbars();
-        resources.input = Some(input::InputThread::start()?);
+        input::set_shift_enabled(prefs.double_shift_blocks_clicks);
+        resources.input = Some(input::InputThread::start(hwnd)?);
         // Occupied hotkeys must not abort startup: the pointer works without
         // them and the tray menu covers the same actions. Skipped chords are
         // reported once the tray icon exists.
-        let skipped = system::register_best_effort(hwnd, &prefs.shortcuts);
+        let (mut hotkeys, skipped) = system::Hotkeys::start(hwnd, &prefs.shortcuts);
         if windows_sys::Win32::System::RemoteDesktop::WTSRegisterSessionNotification(hwnd, 0) == 0
         {
             // Lock / unlock notices are an optimization; without them the
@@ -1956,7 +2002,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         let smoke_start = Instant::now();
         let mut taskbars_checked = Instant::now();
         println!(
-            "Mouse Sidekick v{}\nShortcuts are configurable in Settings\nAlt: temporary pass-through | double Shift: toggle pass-through\nDefault safety stop: Ctrl+Alt+Esc",
+            "Mouse Sidekick v{}\nClicks pass through by default. While blocking, hold Alt to pass clicks through or press Esc to stop blocking.",
             env!("CARGO_PKG_VERSION")
         );
         let mut msg: MSG = std::mem::zeroed();
@@ -1970,8 +2016,21 @@ fn run() -> Result<(), Box<dyn Error>> {
             }
             if msg.message == tray.restart_message {
                 tray.add();
-            } else if msg.message == WM_HOTKEY || msg.message == tray::COMMAND {
-                if matches!(msg.wParam, 20 | 21 | 25 | 33) {
+            } else if msg.message == input::BLOCK_STOPPED {
+                stop_blocking(&mut hotkeys);
+                tray.update();
+                toolbar.update();
+            } else if matches!(msg.message, WM_HOTKEY | tray::COMMAND | input::SHIFT_TOGGLE) {
+                let command = match msg.message {
+                    WM_HOTKEY if !hotkeys.contains(msg.wParam as i32) => continue,
+                    input::SHIFT_TOGGLE if input::accepts_shift_event(msg.wParam) => 2,
+                    input::SHIFT_TOGGLE => continue,
+                    _ => msg.wParam,
+                };
+                if matches!(command, 20 | 21 | 25 | 33) {
+                    stop_blocking(&mut hotkeys);
+                    tray.update();
+                    toolbar.update();
                     if ui_host.is_none() {
                         // Opening the settings window must not take the
                         // pointer down: log the failure and keep serving
@@ -2009,32 +2068,16 @@ fn run() -> Result<(), Box<dyn Error>> {
                     }
                     continue;
                 }
-                match msg.wParam {
+                match command {
                     1 => {
                         if ACTIVE.load(Ordering::Relaxed) {
                             ACTIVE.store(false, Ordering::Relaxed);
                             TEMP_PASS.store(false, Ordering::Relaxed);
-                            BLOCK.store(false, Ordering::Relaxed);
-                            UnregisterHotKey(hwnd, 4);
+                            stop_blocking(&mut hotkeys);
                             ShowWindow(hwnd, SW_HIDE);
                             toolbar.place(monitor.rcWork, false);
                             println!("Hidden. Click blocking OFF.");
                         } else {
-                            let shortcut = config::CONFIG
-                                .lock()
-                                .unwrap()
-                                .as_ref()
-                                .unwrap()
-                                .shortcuts
-                                .iter()
-                                .find(|s| s.id == 4)
-                                .cloned()
-                                .ok_or("Missing safety shortcut")?;
-                            let (mods, key) = system::parse_chord(&shortcut.chord)?;
-                            if RegisterHotKey(hwnd, 4, mods, key) == 0 {
-                                println!("Cannot reserve Ctrl+Alt+Esc. Staying hidden for safety.");
-                                continue;
-                            }
                             HELD.store(false, Ordering::Relaxed);
                             press = 0.0;
                             last_mouse.x = i32::MIN;
@@ -2044,28 +2087,24 @@ fn run() -> Result<(), Box<dyn Error>> {
                             println!("Visible. Mode: PASS-THROUGH.");
                         }
                     }
-                    2 if ACTIVE.load(Ordering::Relaxed) => {
-                        // Avoid switching input policy halfway through a drag.
-                        if GetAsyncKeyState(VK_LBUTTON as i32) < 0
-                            || GetAsyncKeyState(VK_RBUTTON as i32) < 0
-                            || GetAsyncKeyState(VK_MBUTTON as i32) < 0
-                        {
-                            println!("Release mouse buttons before changing mode.");
-                            continue;
+                    2 => {
+                        let shortcuts = config::CONFIG.lock().unwrap().as_ref().unwrap().shortcuts.clone();
+                        if let Err(error) = toggle_blocking(
+                            &mut hotkeys,
+                            &shortcuts,
+                            || can_block_clicks() && !mouse_button_down() && !system::fullscreen_foreground(),
+                            || confirm_blocking(hwnd),
+                        ) {
+                            MessageBoxW(
+                                hwnd,
+                                wide(&error.to_string()).as_ptr(),
+                                wide(&lang::s("Still passing clicks through", "仍处于点击穿透模式")).as_ptr(),
+                                MB_OK | MB_ICONWARNING,
+                            );
                         }
-                        let blocked = !BLOCK.load(Ordering::Relaxed);
-                        BLOCK.store(blocked, Ordering::Relaxed);
-                        println!(
-                            "Mode: {}",
-                            if blocked {
-                                "BLOCK CLICKS (Ctrl+Alt+Esc to stop)"
-                            } else {
-                                "PASS-THROUGH"
-                            }
-                        );
                     }
                     3 => {
-                        BLOCK.store(false, Ordering::Relaxed);
+                        stop_blocking(&mut hotkeys);
                         ACTIVE.store(false, Ordering::Relaxed);
                         TEMP_PASS.store(false, Ordering::Relaxed);
                         ui_host.take();
@@ -2077,14 +2116,13 @@ fn run() -> Result<(), Box<dyn Error>> {
                     4 | 7 => {
                         ACTIVE.store(false, Ordering::Relaxed);
                         TEMP_PASS.store(false, Ordering::Relaxed);
-                        BLOCK.store(false, Ordering::Relaxed);
+                        stop_blocking(&mut hotkeys);
                         ui_host.take();
                         UI_OPEN.store(false, Ordering::Relaxed);
                         SUSPENDED.store(false, Ordering::Relaxed);
-                        UnregisterHotKey(hwnd, 4);
                         ShowWindow(hwnd, SW_HIDE);
                         toolbar.place(monitor.rcWork, false);
-                        println!("Ctrl+Alt+Esc: hidden, blocking OFF. Ctrl+Alt+H to show again.");
+                        println!("Presentation stopped. Use the tray menu to show the pointer again.");
                     }
                     5 => {
                         SOUND.fetch_xor(true, Ordering::Relaxed);
@@ -2200,7 +2238,8 @@ fn run() -> Result<(), Box<dyn Error>> {
                     35 => {
                         if MessageBoxW(hwnd,wide(&lang::s("Reset settings and shortcuts? Imported files will be kept.","重置设置和快捷键？导入的文件会保留。")).as_ptr(),wide(&lang::s("Reset settings","重置设置")).as_ptr(),MB_YESNO|MB_ICONQUESTION)==IDYES {
                             if let Err(error) = (|| -> Result<(), Box<dyn Error>> {
-                                system::replace_shortcuts(hwnd, config::default_shortcuts())?;
+                                stop_blocking(&mut hotkeys);
+                                hotkeys.replace(&config::default_shortcuts())?;
                                 system::launch_at_login(false)?;
                                 Ok(())
                             })() {
@@ -2209,6 +2248,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                             let mut guard=config::CONFIG.lock().unwrap();let old=guard.as_mut().unwrap();
                             let images=old.custom_images.clone();let sounds=old.custom_sounds.clone();
                             *old=config::Preferences{custom_images:images,custom_sounds:sounds,..Default::default()};drop(guard);
+                            input::set_shift_enabled(false);
                             STYLE.store(catalog::default_style(),Ordering::Relaxed);
                             POINTER_SIZE.store(13,Ordering::Relaxed);VOLUME.store(30,Ordering::Relaxed);SHADOW.store(true,Ordering::Relaxed);
                             ALWAYS_ON_TOP.store(true,Ordering::Relaxed);AGGRESSIVE_TOPMOST.store(false,Ordering::Relaxed);SHOW_TOOLBAR.store(true,Ordering::Relaxed);SOUND.store(true,Ordering::Relaxed);
@@ -2290,7 +2330,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                                     system::rename_image(index, &name)?
                                 }
                                 ui_host::Request::Apply(prefs) => {
-                                    config::apply(hwnd, prefs)?;
+                                    config::apply(&mut hotkeys, prefs)?;
                                     // Live-preview: if the edited custom pointer
                                     // is the one on screen, reload it right away
                                     // so hotspot / rod / rotate / wobble changes
@@ -2335,7 +2375,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                                             custom_sounds: old.custom_sounds,
                                             ..Default::default()
                                         };
-                                        config::apply(hwnd, reset)?;
+                                        config::apply(&mut hotkeys, reset)?;
                                     }
                                     7 => {
                                         PostMessageW(hwnd, tray::COMMAND, 7, 0);
@@ -2440,6 +2480,9 @@ fn run() -> Result<(), Box<dyn Error>> {
                     tray::refresh_taskbars();
                     let fullscreen = system::fullscreen_foreground();
                     if FS_PAUSE.swap(fullscreen, Ordering::Relaxed) != fullscreen {
+                        stop_blocking(&mut hotkeys);
+                        tray.update();
+                        toolbar.update();
                         println!(
                             "Foreground {} fullscreen; overlay {}.",
                             if fullscreen { "entered" } else { "left" },
@@ -2538,7 +2581,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                     press = 0.0;
                 }
                 if let Err(error) = render(&asset, current_style, mouse, rect, grip_x, press, phi) {
-                    BLOCK.store(false, Ordering::Relaxed);
+                    stop_blocking(&mut hotkeys);
                     ShowWindow(hwnd, SW_HIDE);
                     eprintln!("Pointer render failed: {error}");
                     ACTIVE.store(false, Ordering::Relaxed);
@@ -2707,6 +2750,19 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn click_blocking_requires_confirmation_and_stop_is_immediate() {
+        let (mut hotkeys, _) = system::Hotkeys::start(null_mut(), &[]);
+        assert!(!BLOCK.load(Ordering::Relaxed));
+        toggle_blocking(&mut hotkeys, &[], || false, || panic!("not ready")).unwrap();
+        toggle_blocking(&mut hotkeys, &[], || true, || false).unwrap();
+        assert!(!BLOCK.load(Ordering::Relaxed));
+        toggle_blocking(&mut hotkeys, &[], || true, || true).unwrap();
+        assert!(BLOCK.load(Ordering::Relaxed));
+        toggle_blocking(&mut hotkeys, &[], || false, || panic!("stop does not prompt")).unwrap();
+        assert!(!BLOCK.load(Ordering::Relaxed));
+    }
 
     #[test]
     fn ico_container_directory_points_at_png_blobs() {

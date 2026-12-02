@@ -1,6 +1,6 @@
 [package]
 name = "mouse-sidekick"
-version = "0.7.1"
+version = "0.7.2"
 edition = "2024"
 license = "MIT"
 description = "A Windows presentation pointer inspired by TinyHand"

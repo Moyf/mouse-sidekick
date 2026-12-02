@@ -52,7 +52,12 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             WM_MOUSEACTIVATE => MA_NOACTIVATE as isize,
             WM_COMMAND => {
                 let owner = GetWindow(hwnd, GW_OWNER);
-                PostMessageW(owner, crate::tray::COMMAND, wp & 0xffff, 0);
+                let id = wp & 0xffff;
+                if id == 2 {
+                    PostMessageW(owner, crate::input::BLOCK_STOPPED, 0, 0);
+                } else {
+                    PostMessageW(owner, crate::tray::COMMAND, id, 0);
+                }
                 0
             }
             WM_CONTEXTMENU => {
@@ -339,12 +344,12 @@ impl Toolbar {
                 4,
                 crate::lang::s(
                     if crate::BLOCK.load(Ordering::Relaxed) {
-                        "Block"
+                        "Stop"
                     } else {
                         "Pass"
                     },
                     if crate::BLOCK.load(Ordering::Relaxed) {
-                        "拦截"
+                        "停止拦截"
                     } else {
                         "穿透"
                     },
