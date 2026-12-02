@@ -1,0 +1,127 @@
+name: Windows packages
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    env:
+      BUILD_TARGET: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check version and toolchain
+        shell: pwsh
+        run: |
+          rustc --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = $metadata.packages[0].version
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$version") {
+            throw 'The Git tag must match the Cargo package version.'
+          }
+          "APP_VERSION=$version" >> $env:GITHUB_ENV
+      - name: Test locked dependencies
+        run: cargo test --locked --target $env:BUILD_TARGET
+      - name: Build release executable
+        run: cargo build --release --locked --target $env:BUILD_TARGET
+      - name: Collect licenses and build portable ZIP
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist/portable | Out-Null
+          Copy-Item "target/$env:BUILD_TARGET/release/tinyhand-windows.exe", LICENSE, LICENSE-TinyHand -Destination dist/portable
+          cargo install cargo-about --version 0.9.3 --locked --features cli
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo about generate --locked --fail -o dist/portable/THIRD-PARTY-NOTICES.html packaging/notices.hbs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Compress-Archive -Path dist/portable/* -DestinationPath "dist/TinyHand-Windows-$env:APP_VERSION-x64-Portable.zip"
+      - name: Build per-user Inno Setup installer
+        shell: pwsh
+        run: |
+          $toolInstaller = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
+          Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $toolInstaller
+          if ((Get-FileHash $toolInstaller -Algorithm SHA256).Hash -ne 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') {
+            throw 'Inno Setup download failed checksum verification.'
+          }
+          $toolDir = Join-Path $env:RUNNER_TEMP 'inno-compiler'
+          $tool = Start-Process $toolInstaller -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /DIR=`"$toolDir`"" -Wait -PassThru
+          if ($tool.ExitCode -ne 0) { throw "Inno Setup installation failed: $($tool.ExitCode)" }
+          & (Join-Path $toolDir 'ISCC.exe') "/DAppVersion=$env:APP_VERSION" packaging/tinyhand.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test packaged executables and license files
+        shell: pwsh
+        run: |
+          function Invoke-CheckedProcess($file, $arguments, [switch]$CaptureOutput) {
+            $options = @{}
+            if ($CaptureOutput) {
+              $options.RedirectStandardOutput = Join-Path $env:RUNNER_TEMP 'tinyhand-test.log'
+              $options.RedirectStandardError = Join-Path $env:RUNNER_TEMP 'tinyhand-test-error.log'
+            }
+            $process = Start-Process -FilePath $file -ArgumentList $arguments -PassThru @options
+            if (!$process.WaitForExit(120000)) {
+              $process.Kill($true)
+              throw "Timed out: $file"
+            }
+            if ($CaptureOutput) { Get-Content $options.RedirectStandardOutput, $options.RedirectStandardError }
+            if ($process.ExitCode -ne 0) { throw "$file exited with $($process.ExitCode)" }
+          }
+          function Test-Package($directory) {
+            foreach ($notice in 'LICENSE', 'LICENSE-TinyHand', 'THIRD-PARTY-NOTICES.html') {
+              $packaged = Get-FileHash (Join-Path $directory $notice)
+              $source = Get-FileHash (Join-Path 'dist/portable' $notice)
+              if ($packaged.Hash -ne $source.Hash) { throw "Incorrect notice: $notice" }
+            }
+            Invoke-CheckedProcess (Join-Path $directory 'tinyhand-windows.exe') '--self-test' -CaptureOutput
+          }
+
+          $installer = "dist/TinyHand-Windows-$env:APP_VERSION-x64-Setup.exe"
+          $installed = Join-Path $env:RUNNER_TEMP 'TinyHand Installed'
+          $portable = Join-Path $env:RUNNER_TEMP 'TinyHand Portable'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'TinyHand Test Profile'
+          Expand-Archive "dist/TinyHand-Windows-$env:APP_VERSION-x64-Portable.zip" $portable
+          Test-Package $portable
+          Invoke-CheckedProcess $installer "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$installed`""
+          Test-Package $installed
+          $uninstaller = Get-ChildItem $installed -Filter 'unins*.exe'
+          Invoke-CheckedProcess $uninstaller.FullName '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: tinyhand-windows-x64
+          path: |
+            dist/TinyHand-Windows-*-x64-Setup.exe
+            dist/TinyHand-Windows-*-x64-Portable.zip
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: tinyhand-windows-x64
+          path: packages
+      - name: Publish Windows packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" packages/TinyHand-Windows-* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" packages/TinyHand-Windows-* --verify-tag --generate-notes \
+              --notes 'Windows x64 安装包和便携 ZIP 内的程序均未签名。'
+          fi
